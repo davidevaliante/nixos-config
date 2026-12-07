@@ -14,9 +14,13 @@
     ../../modules/nixos/openvpn.nix
     ../../modules/nixos/localsend.nix
     ../../modules/nixos/thunar.nix
+    ../../modules/nixos/keyd.nix
     ../../modules/nixos/portal.nix
     ../../modules/nixos/graphics/intel.nix
+    ../../modules/nixos/steam.nix
+    ../../modules/nixos/lutris.nix
     ../../modules/nixos/cosmo.nix
+    ../../modules/nixos/arr.nix
   ];
 
   boot.loader.systemd-boot = {
