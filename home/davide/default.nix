@@ -136,6 +136,7 @@ in
     corepack_24 # activates pnpm/yarn versions pinned in package.json's packageManager field
     go
     rustup
+    go-task # `task` runner (Taskfile.yml)
 
     awscli2
     openssl

@@ -2,7 +2,19 @@
 
 {
   nix.settings = {
-    experimental-features = [ "nix-command" "flakes" ];
+    experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
+
+    # A rebuild once froze the machine: with `max-jobs = auto` (20) and
+    # `cores = 0` (each job uses all cores), many heavy derivations
+    # (quickshell/noctalia, niri, Electron) peaked at once and exhausted
+    # 16 GB with no swap, livelocking the kernel before oomd could act.
+    # Cap concurrent derivations so total peak memory stays bounded. 4 jobs
+    # x 5 cores still saturates the 20-core CPU without 20 builds piling up.
+    max-jobs = 4;
+    cores = 5;
 
     substituters = [
       "https://cache.nixos.org"
@@ -17,6 +29,47 @@
       "niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964="
       "noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4="
     ];
+  };
+
+  # Compressed RAM swap. The real safety net against build-time OOM: gives
+  # the kernel reclaimable pages so it recovers instead of livelocking, and
+  # lets systemd-oomd act. zstd gets ~3-4x, so 50% of 16 GB is ~24 GB of
+  # effective swap. This host has no disk swap (swapDevices = [ ]).
+  zramSwap = {
+    enable = true;
+    algorithm = "zstd";
+    memoryPercent = 50;
+  };
+
+  # Belt-and-suspenders: confine the build daemon so a memory-hungry build
+  # gets throttled/reclaimed inside its slice instead of starving the
+  # session. MemoryHigh is a soft cap (throttle + reclaim), not a kill, so
+  # builds slow down under pressure rather than failing outright.
+  systemd.services.nix-daemon.serviceConfig.MemoryHigh = "13G";
+
+  # Tuning for the zram-backed swap above. The freezes were a no-progress
+  # memory-pressure livelock: with no swap the kernel endlessly evicted and
+  # re-read file cache instead of ever declaring OOM. These make it prefer
+  # compressing cold anonymous pages into zram and start reclaiming earlier.
+  #   swappiness 180  - strongly favour zram over cache eviction (valid >=5.8)
+  #   page-cluster 0  - zram is random-access; swap readahead only wastes work
+  #   watermark_scale_factor 125 - begin reclaim sooner, before pressure spikes
+  boot.kernel.sysctl = {
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
+    "vm.watermark_scale_factor" = 125;
+    "vm.watermark_boost_factor" = 0;
+  };
+
+  # Give systemd-oomd teeth so sustained pressure gets a cgroup killed instead
+  # of the whole box freezing. The system slice is where docker's containers
+  # and nix-daemon live, so a runaway build or the cosmo stack is what gets
+  # reaped - a failed build or stopped container beats a hard lock. zram above
+  # supplies the swap signal oomd needs (it logs "No swap" and degrades without).
+  systemd.oomd = {
+    enable = true;
+    enableRootSlice = true;
+    enableSystemSlice = true;
   };
 
   # Wipe /tmp at boot. Default is `false` (preserves /tmp across reboots),
@@ -133,7 +186,7 @@
     libnotify
     unzip
     jq
-    gst_all_1.gstreamer        # gst-inspect-1.0, gst-launch-1.0 for diagnostics
+    gst_all_1.gstreamer # gst-inspect-1.0, gst-launch-1.0 for diagnostics
     gst_all_1.gst-plugins-base
     gst_all_1.gst-plugins-good
     gst_all_1.gst-plugins-bad

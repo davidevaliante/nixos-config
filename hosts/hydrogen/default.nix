@@ -25,10 +25,13 @@
 
   boot.loader.systemd-boot = {
     enable = true;
-    # /boot is only 96MB on this host and each generation's initrd is ~50MB.
-    # Keeping more than 2 generations fills the partition.
-    # Long-term fix: repartition /boot to 512MB+. Until then, keep it tight.
-    configurationLimit = 2;
+    # /boot is only 96MB AND shared with Windows' 32MB EFI/Microsoft (dual
+    # boot), leaving ~64MB for NixOS. Each generation is ~54MB (13MB kernel +
+    # 41MB stylix initrd), so only ONE fits - `= 2` was unachievable and the
+    # installer (which writes the new generation before pruning the old) kept
+    # hitting ENOSPC. No fallback generation until the initrd shrinks or /boot
+    # is repartitioned to 512MB+. Long-term fix: one of those two.
+    configurationLimit = 1;
   };
   boot.loader.efi.canTouchEfiVariables = true;
 
